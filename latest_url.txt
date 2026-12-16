@@ -1,2 +1,2 @@
-2.0.9.40
-https://download.rentalgames.ru/download/RentalGames/2000940/InstallRentalGames.exe
+2.0.9.41
+https://download.rentalgames.ru/download/RentalGames/2000941/InstallRentalGames.exe
