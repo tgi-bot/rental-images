@@ -14,7 +14,6 @@ $ProgressPreference = 'SilentlyContinue'
 
 $TaskName = 'RentalGames Installed Games Scan'
 $Base = $Base.TrimEnd('\')
-$page = Join-Path $Base 'html_rental_launcher'
 
 # Source file -> place on the PC
 $files = [ordered]@{
@@ -29,7 +28,9 @@ $files = [ordered]@{
 }
 
 try {
-    if (-not (Test-Path $page)) { throw "Folder not found: $page" }
+    # html_rental_launcher itself may be missing: after a clean installation the stock page is inside
+    # the launcher. It is created below together with the files.
+    if (-not (Test-Path (Join-Path $Base 'RentalLauncher.exe'))) { throw "RentalGames is not installed in $Base" }
 
     # 1. Fetch everything first. Nothing on the PC changes unless every file arrived.
     $tmp = Join-Path $env:TEMP ('tg_design_' + [guid]::NewGuid().ToString('N'))
