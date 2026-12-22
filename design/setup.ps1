@@ -6,7 +6,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Base,
     [string]$Raw = 'https://raw.githubusercontent.com/tgi-bot/rental-images/main/design',
-    [string]$Source = ''
+    [string]$Source = '',
+    [switch]$TaskOnly          # used by the script itself when it asks for administrator rights
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -25,6 +26,28 @@ $files = [ordered]@{
     'images/logo.png'        = 'html_rental_launcher\images\logo.png'
     'ScanInstalledGames.ps1' = 'ScanInstalledGames.ps1'
     'ScanHidden.vbs'         = 'ScanHidden.vbs'
+}
+
+# C: = every 2 minutes. Another drive can be shared by the whole club = every 10 minutes.
+$minutes = if ($Base -like 'C:*') { 2 } else { 10 }
+$vbs     = "$Base\ScanHidden.vbs"      # not Join-Path: an administrator may not see a network drive
+$scanOn  = "Automatic scan is on: every $minutes minutes, for any Windows user."
+function Test-Scan {
+    $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    return [bool]($t -and "$($t.Actions.Arguments)" -like "*$vbs*" -and $t.Principal.GroupId)
+}
+# Runs for whoever is signed in, not only for the admin who runs the utility
+function Register-Scan {
+    $action  = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$vbs`""
+    $repeat  = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes $minutes)
+    $trigger = New-ScheduledTaskTrigger -AtLogOn
+    $trigger.Repetition = $repeat.Repetition
+    $who     = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited     # Users
+    $set     = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($trigger, $repeat) -Principal $who -Settings $set -Force | Out-Null
+}
+if ($TaskOnly) {
+    try { Register-Scan; exit 0 } catch { exit 1 }
 }
 
 try {
@@ -58,24 +81,21 @@ try {
     Remove-Item -LiteralPath (Join-Path $Base 'Cache\RentalLauncher\indexpage') -Force -ErrorAction SilentlyContinue
     Write-Output 'Page cache cleared.'
 
-    # 4. Scheduled scan for whoever is signed in, not only for the admin who runs the utility.
-    #    C: = every 2 minutes. Another drive can be shared by the whole club = every 10 minutes.
-    $minutes = if ($Base -like 'C:*') { 2 } else { 10 }
-    $vbs = Join-Path $Base 'ScanHidden.vbs'
-    try {
-        $action  = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$vbs`""
-        $repeat  = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes $minutes)
-        $trigger = New-ScheduledTaskTrigger -AtLogOn
-        $trigger.Repetition = $repeat.Repetition
-        $who     = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited     # Users
-        $set     = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($trigger, $repeat) -Principal $who -Settings $set -Force | Out-Null
-        Write-Output "Automatic scan is on: every $minutes minutes, for any Windows user."
-    } catch {
-        # Not an administrator: at least set it up for the current user
-        & schtasks.exe /Create /TN $TaskName /SC MINUTE /MO $minutes /TR "wscript.exe \`"$vbs\`"" /F | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Could not create the automatic scan. Run the utility as administrator.' }
-        Write-Output "[WARN] Automatic scan is on only for $env:USERNAME. Run the utility as administrator to cover every user."
+    # 4. Scheduled scan. Only this step needs an administrator, so only it asks for the rights.
+    #    Without them the design still works; the list of installed games just stops updating by itself.
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($admin) { Register-Scan; Write-Output $scanOn }
+    elseif (Test-Scan) { Write-Output 'Automatic scan is already on.' }
+    else {
+        Write-Output 'Asking for administrator rights to turn on the automatic scan...'
+        try {
+            $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList `
+                "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Base `"$Base`" -TaskOnly"
+            if ($p.ExitCode -ne 0) { throw "code $($p.ExitCode)" }
+            Write-Output $scanOn
+        } catch {
+            Write-Output '[WARN] Automatic scan is NOT on: administrator rights were not given. Press Update design again and choose Yes.'
+        }
     }
     exit 0
 }
