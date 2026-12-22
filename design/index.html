@@ -1,185 +1,812 @@
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<!DOCTYPE html>
 <html>
 <head>
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <title>True Gamers - Rental Launcher</title>
-    <script src='https://code.jquery.com/jquery-1.7.1.js' crossorigin='anonymous'></script>
-    <script src="<!--ROOT-DIR-->/js/script.js"></script>
-    <link href="<!--ROOT-DIR-->/css/style.css" rel="stylesheet" type="text/css">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- List of games installed on this PC, written by ScanInstalledGames.ps1 -->
+    <script src="<!--ROOT-DIR-->/js/installed_games.js"></script>
+    <script src="<!--ROOT-DIR-->/js/custom_games.js"></script>
     <!--GAME-LIST-ARR-->
     <!--NEW-GAME-LIST-ARR-->
-    <script>
-        function viewGameList() {
-    var gameListBox = document.getElementById('game_list_items');
-    gameListBox.innerHTML = "";
-
-    for (var index in gameList) {
-        var RentalId = gameList[index].RentalId;
-        var Title = gameList[index].Title;
-
-        var localPath = "<!--ROOT-DIR-->/../launcher_game_images/" + RentalId + "/header.jpg";
-        var cdnUrl = "https://cdn.jsdelivr.net/gh/tgi-bot/rental-images@main/launcher_game_images/" + RentalId + "/header.jpg";
-
-        var newDiv = document.createElement("div");
-        newDiv.className = "game_item arr_games";
-        newDiv.setAttribute("onclick", "window.external.OnClickGameBox('" + RentalId + "')");
-
-        var img = document.createElement("img");
-        img.className = "game_icon";
-        img.alt = Title;
-        img.src = localPath;
-        img.onload = function () {
-            if (this.naturalWidth === 0) {
-                this.src = this.getAttribute("data-cdn");
-            }
-        };
-        img.onerror = function () {
-            this.src = this.getAttribute("data-cdn");
-        };
-        img.setAttribute("data-cdn", cdnUrl);
-
-        var titleDiv = document.createElement("div");
-        titleDiv.className = "game_title";
-        titleDiv.textContent = Title;
-
-        newDiv.appendChild(img);
-        newDiv.appendChild(titleDiv);
-        gameListBox.appendChild(newDiv);
-    }
-}
-    </script>
     <style>
-        .invisible { display: none !important; }
+        /* Written for the Internet Explorer 11 engine that Rental's launcher window uses:
+           no CSS variables, no grid, no flex "gap", no aspect-ratio / object-fit. */
+        * { -webkit-box-sizing: border-box; box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; }
         body {
-            background: url('<!--ROOT-DIR-->/images/bg_arena.jpg') no-repeat center center fixed;
-            background-size: cover;
+            font-family: 'Montserrat', 'Segoe UI', Arial, sans-serif;
+            color: #e9f5ee;
+            background-color: #07090c;
+            min-height: 100%;
+            overflow-x: hidden;
         }
-    </style>
+        .page_wrapper { position: relative; min-height: 100vh; }
+        /* bg_arena.jpg must be a picture that is already darkened. A see-through dark layer on top made
+           the Internet Explorer engine redraw the whole window on every scroll step. */
+        .page_bg {
+            position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0;
+            background: #07090c url('<!--ROOT-DIR-->/images/bg_arena.jpg') no-repeat center center; background-size: cover;
+            transform: translateZ(0);
+        }
+        .page_content { position: relative; z-index: 1; padding-top: 88px; } /* room for the pinned top bar */
+        .invisible { display: none !important; }
+
+        /* ---------- Scrollbar ---------- */
+        /* The system scrollbar cannot be rounded in the Internet Explorer engine, so it is
+           hidden and the page draws its own (see "Page scrollbar" script below). */
+        html, body { -ms-overflow-style: none; }
+        ::-webkit-scrollbar { display: none; }
+        #tg-scroll { position: fixed; top: 0; right: 0; bottom: 0; width: 18px; z-index: 60; }
+        #tg-scroll-thumb { position: absolute; top: 0; left: 0; width: 18px; cursor: pointer; }
+        #tg-scroll-thumb div {
+            position: absolute; top: 0; bottom: 0; right: 5px; width: 6px; border-radius: 5px;
+            background-color: #00ff99; opacity: 0.45; transition: opacity .15s, width .15s, right .15s;
+        }
+        #tg-scroll:hover #tg-scroll-thumb div, #tg-scroll.drag #tg-scroll-thumb div { width: 10px; right: 3px; opacity: 1; }
+
+        /* ---------- Top bar ---------- */
+        .topbar {
+            position: fixed; top: 0; right: 0; left: 0; z-index: 50; min-height: 88px;
+            display: -ms-flexbox; display: flex;
+            -ms-flex-align: center; align-items: center;
+            padding: 14px 40px;
+            background-color: rgba(6, 9, 12, 0.97);
+            border-bottom: 1px solid rgba(0, 255, 153, 0.22);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+        .brand { -ms-flex-negative: 0; flex-shrink: 0; margin-right: 28px; }
+        .brand .tg-logo { height: 58px; width: auto; display: block; }
+
+        .search-wrap { -ms-flex: 1 1 auto; flex: 1 1 auto; text-align: center; }
+        .search { position: relative; width: 100%; max-width: 620px; margin: 0 auto; text-align: left; }
+        .search svg { position: absolute; left: 18px; top: 15px; width: 20px; height: 20px; fill: #00ff99; }
+        #search-game {
+            width: 100%; height: 50px; padding: 0 20px 0 52px; margin: 0;
+            border-radius: 25px; border: 1px solid rgba(0, 255, 153, 0.30);
+            background-color: rgba(255, 255, 255, 0.06);
+            color: #e9f5ee; font-family: 'Montserrat', 'Segoe UI', Arial, sans-serif; font-size: 16px; font-weight: 600;
+            outline: none;
+        }
+        #search-game:-ms-input-placeholder { color: #7d9487; }
+        #search-game::placeholder { color: #7d9487; }
+        #search-game:focus { border-color: #00ff99; background-color: rgba(0, 255, 153, 0.08); box-shadow: 0 0 20px rgba(0, 255, 153, 0.30); }
+
+        .top-right { display: -ms-flexbox; display: flex; -ms-flex-align: center; align-items: center; -ms-flex-negative: 0; flex-shrink: 0; margin-left: 28px; }
+        .stats { display: -ms-flexbox; display: flex; }
+        .stat {
+            padding: 8px 14px; border-radius: 12px; border: 1px solid rgba(0, 255, 153, 0.22);
+            background-color: rgba(255, 255, 255, 0.04); text-align: center; min-width: 92px; margin-left: 10px;
+        }
+        .stat-btn { cursor: pointer; transition: border-color .2s, background-color .2s, box-shadow .2s; }
+        .stat-btn:hover { border-color: #00ff99; background-color: rgba(0, 255, 153, 0.10); }
+        .stat-btn.active { border-color: #00ff99; background-color: rgba(0, 255, 153, 0.18); box-shadow: 0 0 16px rgba(0, 255, 153, 0.35); }
+        .stat b { display: block; font-size: 20px; color: #00ff99; font-weight: 800; line-height: 1.1; }
+        .stat span { white-space: nowrap; font-size: 10px; letter-spacing: 1.5px; color: #8fa69a; text-transform: uppercase; font-weight: 700; }
+
+        /* ---------- Back to top ---------- */
+        #to-top {
+            position: fixed; right: 34px; bottom: 28px; z-index: 55; width: 54px; height: 54px; padding: 0;
+            border: 0; border-radius: 27px; cursor: pointer; background-color: #00ff99;
+            box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6), 0 0 18px rgba(0, 255, 153, 0.35);
+        }
+        #to-top:hover { background-color: #7dffc8; }
+        #to-top svg { display: block; width: 28px; height: 28px; margin: 0 auto; fill: #03140b; }
+
+        /* ---------- Hero ---------- */
+        .hero { text-align: center; padding: 30px 20px 4px; }
+        .tg-logo-caption {
+            margin: 0; font-size: 46px; font-weight: 900; letter-spacing: 6px; color: #00ff99;
+            text-shadow: 0 0 18px rgba(0, 255, 153, 0.45);
+        }
+        .hero p { margin: 8px 0 0; color: #8fa69a; font-size: 14px; letter-spacing: 1px; }
+
+        /* ---------- Sections ---------- */
+        .main { max-width: 1600px; margin: 0 auto; padding: 0 29px 60px; }
+        .section-head { display: -ms-flexbox; display: flex; -ms-flex-align: center; align-items: center; margin: 30px 11px 18px; }
+        .section-head h2 { margin: 0 14px 0 0; font-size: 20px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase; color: #e9f5ee; }
+        .section-head .bar { width: 6px; height: 26px; border-radius: 4px; background-color: #00ff99; box-shadow: 0 0 12px #00ff99; margin-right: 14px; }
+        .section-head .line { -ms-flex: 1 1 auto; flex: 1 1 auto; height: 1px; background-color: rgba(0, 255, 153, 0.20); margin-left: 14px; }
+        .section-head .count { font-size: 12px; font-weight: 700; color: #07090c; background-color: #00ff99; padding: 3px 10px; border-radius: 12px; }
+        .section-head.gold .bar { background-color: #ffd801; box-shadow: 0 0 12px #ffd801; }
+        .section-head.gold .count { background-color: #ffd801; }
+
+        /* ---------- Game cards (flex rows, 5 per row on wide screens) ---------- */
+        .games_list, #new_game_list_items { display: -ms-flexbox; display: flex; -ms-flex-wrap: wrap; flex-wrap: wrap; }
+        .game_item {
+            position: relative; cursor: pointer; border-radius: 16px; overflow: hidden;
+            width: calc(20% - 22px); margin: 0 11px 22px;
+            background-color: #0f1418;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: transform .2s ease;
+        }
+        #new_game_list_items .game_item { width: calc(20% - 22px); }
+        /* New games not installed here: a little brighter than elsewhere, tag on the right */
+        #new_game_list_items .not_installed .game_icon { opacity: 0.75; }
+        #new_game_list_items .not_installed:hover .game_icon { opacity: 1; }
+        #new_game_list_items .new_badge, #new_game_list_items .installed_badge, #new_game_list_items .not_installed_badge { font-size: 10px; padding: 4px 8px; letter-spacing: 1px; }
+        #new_game_list_items .installed_badge, #new_game_list_items .not_installed_badge { left: auto; right: 10px; }
+        /* Entrance: only for cards on the screen, see animateCards() */
+        .game_item.enter { animation: cardIn .45s ease backwards; }
+        @keyframes cardIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+        .game_item:hover {
+            transform: translateY(-6px);
+            border-color: rgba(0, 255, 153, 0.60);
+            box-shadow: 0 18px 38px rgba(0, 0, 0, 0.6), 0 0 26px rgba(0, 255, 153, 0.30);
+        }
+        /* Fixed picture shape (460 x 215, the Steam header size) */
+        .game_item .cover { position: relative; height: 0; padding-bottom: 46.74%; overflow: hidden; background-color: #000; }
+        .game_item .game_icon {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; border: 0;
+            transition: transform .45s ease;
+        }
+        .game_item:hover .game_icon { transform: scale(1.07); }
+        .play_btn {
+            position: absolute; left: 50%; top: 50%; z-index: 2;
+            transform: translate(-50%, -30%); opacity: 0;
+            padding: 10px 22px; border-radius: 20px;
+            background-color: #00ff99; color: #03140b; font-weight: 800; font-size: 14px; letter-spacing: 2px;
+            box-shadow: 0 0 24px rgba(0, 255, 153, 0.7);
+            transition: opacity .25s ease, transform .25s ease; pointer-events: none; white-space: nowrap;
+        }
+        .game_item.starting { cursor: default; }
+        .game_item.starting .play_btn { opacity: 1; transform: translate(-50%, -50%); }
+        .game_item:hover .play_btn { opacity: 1; transform: translate(-50%, -50%); }
+        .game_title {
+            padding: 12px 14px 14px; font-size: 14px; font-weight: 700; color: #e9f5ee; background-color: #0f1418;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .game_item:hover .game_title { color: #00ff99; }
+
+        .new_badge, .installed_badge, .not_installed_badge {
+            position: absolute; top: 10px; left: 10px; z-index: 2;
+            padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: 1.5px;
+            pointer-events: none;
+        }
+        .new_badge { background-color: #ff2d75; color: #fff; }
+        #new_game_list_items .game_title { font-size: 15px; }
+
+        .not_installed .game_icon { opacity: 0.75; }
+        .not_installed:hover .game_icon { opacity: 1; }
+        .installed_badge { background-color: #00ff99; color: #03140b; }
+        /* On the Installed and Not installed tabs every card is the same, so no tags there */
+        .no-tags .installed_badge, .no-tags .not_installed_badge { display: none; }
+        .not_installed_badge { background-color: rgba(0, 0, 0, 0.8); color: #ffd801; border: 1px solid rgba(255, 216, 1, .5); }
+        .not_installed .play_btn { background-color: #ffd801; color: #1a1400; box-shadow: 0 0 24px rgba(255, 216, 1, 0.6); }
+        .not_installed:hover { border-color: rgba(255, 216, 1, 0.6); box-shadow: 0 18px 38px rgba(0,0,0,.6), 0 0 26px rgba(255, 216, 1, 0.25); }
+        .not_installed:hover .game_title { color: #ffd801; }
+
+        .page-version { text-align: center; color: #36413b; font-size: 11px; padding: 20px 0 0; letter-spacing: 1px; }
+        .empty-hint { text-align: center; color: #8fa69a; padding: 40px 0; font-size: 15px; }
+
+        /* ---------- Smaller windows ---------- */
+        @media (max-width: 1500px) {
+            .game_item { width: calc(25% - 22px); }
+            #new_game_list_items .game_item { width: calc(25% - 22px); }
+            #new_game_list_items .game_item:nth-child(n+5) { display: none; } /* keep one row */
+        }
+        @media (max-width: 1150px) {
+            .stat { min-width: 0; padding: 8px 10px; margin-left: 6px; }
+            .stat span { letter-spacing: 0; }
+            .game_item { width: calc(33.333% - 22px); }
+            #new_game_list_items .game_item { width: calc(33.333% - 22px); }
+            #new_game_list_items .game_item:nth-child(n+4) { display: none; }
+            .tg-logo-caption { font-size: 34px; }
+        }
+</style>
+    <script>
+        // Game picture: try the local file, then our GitHub (own covers), then Rental's server, then Steam's own
+        // picture (for Steam games), and finally a picture with the game's name.
+        function gamePlaceholder(title) {
+            var t = String(title).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            var words = t.split(" "), lines = [], line = "";
+            for (var i = 0; i < words.length; i++) {
+                if ((line + " " + words[i]).length > 18 && line) { lines.push(line); line = words[i]; }
+                else line = line ? line + " " + words[i] : words[i];
+            }
+            if (line) lines.push(line);
+            lines = lines.slice(0, 3);
+            var y0 = 108 - (lines.length - 1) * 20, text = "";
+            for (var j = 0; j < lines.length; j++)
+                text += "<text x='230' y='" + (y0 + j * 40) + "' text-anchor='middle' font-family='Segoe UI,Arial' font-size='34' font-weight='700' fill='#00ff99'>" + lines[j] + "</text>";
+            var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='460' height='215' viewBox='0 0 460 215' preserveAspectRatio='none'>" +
+                "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14301f'/><stop offset='1' stop-color='#0a0a0a'/></linearGradient></defs>" +
+                "<rect width='460' height='215' fill='url(#g)'/>" + text + "</svg>";
+            return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        }
+        function setGameImage(img, rentalId, title) {
+            var sources = [
+                "<!--ROOT-DIR-->/../launcher_game_images/" + rentalId + "/header.jpg",
+                "https://cdn.jsdelivr.net/gh/tgi-bot/rental-images@main/launcher_game_images/" + rentalId + "/header.jpg",
+                "http://download.rentalgames.ru/images/games/" + rentalId + "/header.jpg"
+            ];
+            if (/^\d+$/.test(rentalId)) {
+                sources.push("https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/" + rentalId + "/header.jpg");
+                sources.push("https://cdn.akamai.steamstatic.com/steam/apps/" + rentalId + "/header.jpg");
+            }
+            sources.push(gamePlaceholder(title));
+            var n = 0;
+            img.onerror = function () {
+                n++;
+                if (n < sources.length) this.src = sources[n];
+                else this.onerror = null;
+            };
+            img.style.visibility = "hidden";                  // no broken-picture icon while trying
+            img.onload = function () {
+                if (this.naturalWidth === 0 && this.onerror) this.onerror();
+                else this.style.visibility = "visible";
+            };
+            // Loaded when the card comes near the screen, see loadCovers()
+            img.tgLoad = function () { img.src = sources[0]; };
+            waitingCovers.push(img);
+        }
+        var waitingCovers = [];
+        function loadCovers() {
+            if (!waitingCovers.length) return;
+            var limit = window.innerHeight + 600, near = [], rest = [], i;
+            for (i = 0; i < waitingCovers.length; i++) {
+                var img = waitingCovers[i];
+                if (!document.body.contains(img)) continue;      // the list was rebuilt
+                var box = img.parentNode.getBoundingClientRect();
+                if (box.width > 0 && box.top < limit && box.bottom > -600) near.push(img); else rest.push(img);
+            }
+            waitingCovers = rest;
+            for (i = 0; i < near.length; i++) near[i].tgLoad();
+        }
+        // true = show the game, false = hide it (not installed on this PC).
+        // If installed_games.js is missing, every game is shown as before.
+        function isGameInstalled(rentalId) {
+            if (typeof installedGames === "undefined" || !installedGames || !installedGames.length) return true;
+            var id = String(rentalId).toLowerCase();
+            // Rental sometimes adds letters to a Steam id, e.g. "730p" for
+            // "Counter-Strike 2 Prime Status". Treat those as the base Steam game.
+            var m = /^(\d+)\D/.exec(id);
+            var baseId = m ? m[1] : null;
+            for (var i = 0; i < installedGames.length; i++) {
+                var g = String(installedGames[i]).toLowerCase();
+                if (g === id || (baseId && g === baseId)) return true;
+            }
+            return false;
+        }
+        // One click starts one game. The button shows STARTING... for 3 seconds and further clicks
+        // are ignored meanwhile, so impatient clicks do not send the game to Rental again.
+        // It only means the click was taken: the page cannot see whether the game has started.
+        var startBusy = false;
+        function startGame(card, rentalId, launchUrl) {
+            if (startBusy) return;
+            startBusy = true;
+            var btn = card.querySelector('.play_btn'), label = btn.textContent;
+            btn.textContent = "STARTING...";
+            card.classList.add('starting');
+            setTimeout(function () {
+                startBusy = false;
+                btn.textContent = label;
+                card.classList.remove('starting');
+            }, 3000);
+            // A short pause lets the page draw STARTING... before Rental takes over
+            setTimeout(function () {
+                if (launchUrl) launchCustomGame(launchUrl);     // extra game, not in Rental's list
+                else window.external.OnClickGameBox(String(rentalId));
+            }, 50);
+        }
+        // Builds one game card. Clicking it starts the game in Rental, as before.
+        function makeGameCard(RentalId, Title, installed, isNew, index, launchUrl) {
+            var card = document.createElement("div");
+            card.className = installed ? "game_item arr_games" : "game_item arr_games not_installed";
+            card.setAttribute("data-id", String(RentalId).toLowerCase());
+            card.onclick = function () { startGame(card, RentalId, launchUrl); };
+
+            var cover = document.createElement("div");
+            cover.className = "cover";
+            var img = document.createElement("img");
+            img.className = "game_icon";
+            img.alt = Title;
+            setGameImage(img, RentalId, Title);
+            cover.appendChild(img);
+
+            var play = document.createElement("div");
+            play.className = "play_btn";
+            play.textContent = installed ? "\u25B6  PLAY" : "\u2B07  GET GAME";
+            cover.appendChild(play);
+
+            if (isNew) {
+                var nb = document.createElement("div");
+                nb.className = "new_badge";
+                nb.textContent = "NEW";
+                cover.appendChild(nb);
+            }
+            // Without a scan every game counts as installed, so the tag would mean nothing
+            if (installed && typeof installedGames !== "undefined" && installedGames && installedGames.length) {
+                var ib = document.createElement("div");
+                ib.className = "installed_badge";
+                ib.textContent = "INSTALLED";
+                cover.appendChild(ib);
+            }
+            if (!installed) {
+                var badge = document.createElement("div");
+                badge.className = "not_installed_badge";
+                badge.textContent = "NOT INSTALLED";
+                cover.appendChild(badge);
+            }
+
+            var titleDiv = document.createElement("div");
+            titleDiv.className = "game_title";
+            titleDiv.textContent = Title;
+            titleDiv.title = Title + "  (id: " + RentalId + ")";
+
+            card.appendChild(cover);
+            card.appendChild(titleDiv);
+            return card;
+        }
+        // Starts an extra game (see js/custom_games.js) without leaving this page.
+        function launchCustomGame(url) {
+            var f = document.getElementById('custom-launch-frame');
+            if (!f) {
+                f = document.createElement('iframe');
+                f.id = 'custom-launch-frame';
+                f.style.display = 'none';
+                document.body.appendChild(f);
+            }
+            f.src = url;
+        }
+        function setText(id, text) { var e = document.getElementById(id); if (e) e.textContent = text; }
+
+        // All games order: false = as Rental sends them, installed and not installed mixed.
+        // true = installed games first.
+        var installedFirst = false;
+
+        // Rental sends some titles with HTML codes: "Mount &amp; Blade"
+        function cleanTitle(title) {
+            return String(title).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, "&");
+        }
+        function viewGameList() {
+            var gameListBox = document.getElementById('game_list_items');
+            gameListBox.innerHTML = "";
+            var list = [], ids = {}, shown = 0;
+            for (var index in gameList) {
+                var g = gameList[index];
+                if (!g || !g.RentalId) continue;
+                ids[String(g.RentalId)] = true;
+                list.push({ id: g.RentalId, title: cleanTitle(g.Title), installed: isGameInstalled(g.RentalId), launch: "" });
+            }
+            // Extra games from js/custom_games.js that Rental does not list. Shown only when
+            // installed: Rental cannot give an account or install them.
+            if (typeof customGames !== "undefined" && customGames) {
+                for (var c = 0; c < customGames.length; c++) {
+                    var cg = customGames[c];
+                    if (!cg || !cg.RentalId || ids[String(cg.RentalId)] || !isGameInstalled(cg.RentalId)) continue;
+                    list.push({ id: cg.RentalId, title: cg.Title || cg.RentalId, installed: true, launch: cg.Launch || ("steam://rungameid/" + cg.RentalId) });
+                }
+            }
+            if (installedFirst) {
+                var yes = [], no = [];
+                for (var k = 0; k < list.length; k++) (list[k].installed ? yes : no).push(list[k]);
+                list = yes.concat(no);
+            }
+            for (var n = 0; n < list.length; n++) {
+                gameListBox.appendChild(makeGameCard(list[n].id, list[n].title, list[n].installed, false, n, list[n].launch));
+                if (list[n].installed) shown++;
+            }
+            var total = list.length;
+            setText('stat-all', total);
+            setText('stat-installed', shown);
+            setText('stat-notinstalled', total - shown);
+            // Small check line at the bottom of the page, to help find problems
+            var listInfo = (typeof installedGames === "undefined") ? "scan list not found" :
+                "scan list: " + installedGames.length + " games" +
+                (typeof installedGamesTime !== "undefined" ? ", changed " + installedGamesTime : "");
+            setText('diag-info', listInfo + " \u00B7 Rental list: " + total + " games");
+        }
+
+        function viewNewGameList() {
+            var newGameListBox = document.getElementById('new_game_list_items');
+            newGameListBox.innerHTML = "";
+            // Always a full row: installed new games first, then the ones not installed here
+            var maxNewGames = 5, ready = [], other = [], shownNewGames = 0;
+            for (var index in newGameList) {
+                var game = newGameList[index];
+                if (!game || !game.RentalId) continue;
+                if (isGameInstalled(game.RentalId)) ready.push(game); else other.push(game);
+            }
+            var row = ready.concat(other).slice(0, maxNewGames);
+            for (var n = 0; n < row.length; n++) {
+                newGameListBox.appendChild(makeGameCard(row[n].RentalId, cleanTitle(row[n].Title), n < ready.length, true, n));
+                shownNewGames++;
+            }
+            // Hide the "New Games" section when Rental has no new games
+            var block = document.getElementById('new-games-section');
+            if (block) block.className = shownNewGames > 0 ? "" : "invisible";
+        }
+    </script>
 </head>
 <body>
 <div class="page_wrapper">
-    <div class="page">
-        <div class="main-wrapper">
-            <div class="main">
-                <div class="content_panel">
-                    <div id="game_list_box">
-                        <script type="application/javascript">
-                            $(document).on('keyup', '#search-game', searchGameFilter);
-                        </script>
+<div class="page_bg"></div>
 
-                        <div class="tg-logo-container">
-                            <img src="<!--ROOT-DIR-->/images/logo.png" alt="True Gamers Logo" class="tg-logo">
-                        </div>
+<div class="page_content">
+    <!-- Top bar: logo, search, counters -->
+    <div class="topbar">
+        <div class="brand">
+            <img src="<!--ROOT-DIR-->/images/logo.png" alt="True Gamers Logo" class="tg-logo">
+        </div>
+        <div class="search-wrap">
+            <div class="search">
+                <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zM9.5 14C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                <input id="search-game" onkeyup="searchGameFilter()" oninput="searchGameFilter()" type="text" placeholder="Find a game by name..." autocomplete="off">
+            </div>
+        </div>
+        <div class="top-right">
+            <div class="stats">
+                <div class="stat stat-btn active" id="btn-all" onclick="setViewMode('all')"><b id="stat-all">0</b><span>All games</span></div>
+                <div class="stat stat-btn" id="btn-installed" onclick="setViewMode('installed')"><b id="stat-installed">0</b><span>Installed</span></div>
+                <div class="stat stat-btn" id="btn-notinstalled" onclick="setViewMode('notinstalled')"><b id="stat-notinstalled">0</b><span>Not installed</span></div>
+            </div>
+        </div>
+    </div>
 
-                        <div class="content_title" style="margin-top: 20px;">
-                            <span></span>
-                        </div>
+    <div class="hero">
+        <h1 class="tg-logo-caption">LAUNCH. PLAY. CONQUER.</h1>
+        <p>Choose your game and start playing</p>
+    </div>
 
-                        <div class="tg-logo-caption">
-                            LAUNCH. PLAY. CONQUER.
-                        </div>
+    <div class="main">
+        <!-- New games -->
+        <div id="new-games-section" class="invisible">
+            <div class="section-head" id="new-games-title-block">
+                <div class="bar"></div><h2 id="new-games-title">New Games</h2><div class="line"></div>
+            </div>
+            <div id="new_game_list_items"></div>
+        </div>
 
-                        <div class="content_title" style="margin-top: 20px;">
-                        </div>
+        <!-- One list for all tabs: All games, Installed, Not installed -->
+        <div class="section-head" id="content_title">
+            <div class="bar"></div><h2 id="game-list-title">All Games</h2><span class="count" id="list-count">0</span><div class="line"></div>
+        </div>
+        <div class="game-list-wrapper">
+            <div id="game_list_items" class="games_list"></div>
+        </div>
+        <div id="empty-list" class="empty-hint invisible"></div>
 
-<div class="search_game_list_box">
-                            <div class="search__group">
-                                <input id="search-game" onkeyup="searchGameFilter()" class="search__input" type="text" placeholder="Search games...">
-                            </div>
-                        </div>
-
- <div class="content_title" style="margin-top: 20px;">
-                            <span></span>
-                        </div>
-
-<!-- Start New Games -->
-<div class="content_title" id="new-games-title-block">
-  <div id="new-games-title">New Games</div>
+        <div class="page-version">Page version 22.14 &middot; <span id="diag-info"></span></div>
+    </div>
 </div>
-<div id="new_game_list_items"></div>
-<!-- End New Games -->
-
-                        <script>
-                       function viewNewGameList() {
-    var newGameListBox = document.getElementById('new_game_list_items');
-    newGameListBox.innerHTML = "";
-
-    for (var index in newGameList) {
-        var RentalId = newGameList[index].RentalId;
-        var Title = newGameList[index].Title;
-
-        var localPath = "<!--ROOT-DIR-->/../launcher_game_images/" + RentalId + "/header.jpg";
-        var cdnUrl = "https://cdn.jsdelivr.net/gh/tgi-bot/rental-images@main/launcher_game_images/" + RentalId + "/header.jpg";
-
-        var newDiv = document.createElement("div");
-        newDiv.setAttribute("class", "game_item arr_games");
-        newDiv.setAttribute("onclick", "window.external.OnClickGameBox('" + RentalId + "');");
-
-        var img = document.createElement("img");
-        img.className = "game_icon";
-        img.src = localPath;
-        img.alt = Title;
-
-        // fallback на CDN
-        img.onerror = (function (cdn) {
-            return function () {
-                this.onerror = null;
-                this.src = cdn;
-            };
-        })(cdnUrl);
-
-        var titleDiv = document.createElement("div");
-        titleDiv.className = "game_title";
-        titleDiv.innerText = Title;
-
-        newDiv.appendChild(img);
-        newDiv.appendChild(titleDiv);
-        newGameListBox.appendChild(newDiv);
-    }
-}
-
-document.addEventListener("DOMContentLoaded", function () {
-    if (typeof newGameList !== "undefined") {
-        viewNewGameList();
-    }
-});
-                        </script>
-
-                       <div class="content_title" id="content_title">
-  <div id="game-list-title">Game List</div>
 </div>
 
-<div class="game-list-wrapper">
-  <div id="game_list_items" class="games_list"></div>
-</div>
-               
 <script>
-function searchGameFilter() {
-    var $phrase = $('#search-game');
-    var regPhrase = new RegExp($phrase.val(), 'i');
-    var $arr_games = $('#game_list_items .arr_games');
-
-    $arr_games.each(function () {
-        var game_name = $(this).find('.game_title').html();
-        var flag = regPhrase.test(game_name);
-        if (flag)
-            $(this).removeClass('invisible');
-        else
-            $(this).addClass('invisible');
-    });
+// Tabs in the top bar:
+//   all          = new games + every game, installed and not
+//   installed    = only installed games
+//   notinstalled = only games that are not installed
+// Search always looks through every game; choosing a tab clears the search.
+var viewMode = "all";
+var viewTitles = { all: "All Games", installed: "Installed Games", notinstalled: "Not Installed" };
+// Cards slide in one after another at the start and when a tab is chosen. Cards below the screen
+// are left alone: moving all 241 at once made the launcher window stutter.
+var entering = [], enterTimer = null;
+function endEntrance() {
+    clearTimeout(enterTimer);
+    for (var i = 0; i < entering.length; i++) { entering[i].classList.remove('enter'); entering[i].style.animationDelay = ""; }
+    entering = [];
 }
+function animateCards() {
+    endEntrance();
+    var cards = document.querySelectorAll('.game_item'), i;
+    for (i = 0; i < cards.length && entering.length < 40; i++) {
+        var box = cards[i].getBoundingClientRect();
+        if (box.width > 0 && box.top < window.innerHeight) entering.push(cards[i]);
+    }
+    for (i = 0; i < entering.length; i++) {
+        entering[i].style.animationDelay = Math.min(i * 25, 600) + "ms";
+        entering[i].classList.add('enter');
+    }
+    enterTimer = setTimeout(endEntrance, 1200);
+}
+var lastTyped = "";
+function setViewMode(mode) {
+    viewMode = mode;
+    var input = document.getElementById('search-game');
+    if (input) input.value = "";
+    searchGameFilter();
+    window.scrollTo(0, 0);
+    animateCards();
+}
+function showParts(ids, show) {
+    for (var p = 0; p < ids.length; p++) {
+        var el = document.getElementById(ids[p]);
+        if (!el) continue;
+        if (show) el.classList.remove('invisible'); else el.classList.add('invisible');
+    }
+}
+// Wrong keyboard layout: the same keys typed in Russian or Arabic are read as English
+// letters, so a guest does not have to retype the name.
+var layoutKeys = "\u0439\u0446\u0443\u043a\u0435\u043d\u0433\u0448\u0449\u0437\u0444\u044b\u0432\u0430\u043f\u0440\u043e\u043b\u0434\u044f\u0447\u0441\u043c\u0438\u0442\u044c\u0636\u0635\u062b\u0642\u0641\u063a\u0639\u0647\u062e\u062d\u0634\u0633\u064a\u0628\u0644\u0627\u062a\u0646\u0645\u0626\u0621\u0624\u0631\u0649\u0629\u0623\u0622\u0625\u064e\u064b\u064f\u064c\u0650\u064d\u0652\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669";
+var layoutLatin = "qwertyuiopasdfghjklzxcvbnmqwertyuiopasdfghjklzxcvnmhnyqwerasx0123456789";
+function fixLayout(text) {
+    // On the Arabic layout one key (B) types two letters, lam + alef. G then H gives the
+    // same two letters, so it is read as "b" and nameMatches() treats "gh" as "b" too.
+    text = text.replace(/\ufefb/g, "\u0644\u0627").replace(/\u0644\u0625/g, "t").replace(/\u0644\u0623/g, "g").replace(/\u0644\u0622/g, "b");
+    text = text.replace(/\u0644\u0627/g, "b");
+    var out = "";
+    for (var i = 0; i < text.length; i++) {
+        var k = layoutKeys.indexOf(text.charAt(i));
+        out += k === -1 ? text.charAt(i) : layoutLatin.charAt(k);
+    }
+    return out;
+}
+// Short and local names guests type. Left: what the game's title looks like without spaces and
+// symbols (a pattern, so new parts of a series are covered too). Right: names that find it.
+// Russian and Arabic letters are written as codes so the launcher cannot spoil them.
+var nickNames = [
+    ["grandtheftauto", "gta gta5 gtav \u0433\u0442\u0430 \u0433\u0442\u04305 \u0642\u0631\u0627\u0646\u062f \u062c\u062a\u0627"],
+    ["^counterstrike", "cs csgo \u043a\u0441 \u043a\u0441\u0433\u043e \u043a\u0430\u044d\u0441 \u043a\u043e\u043d\u0442\u0440\u0430 \u0643\u0627\u0648\u0646\u062a\u0631"],
+    ["^counterstrike2", "cs2 \u043a\u04412"],
+    ["callofduty|^cod", "cod \u043a\u0430\u043b\u0434\u0430 \u043a\u043e\u043b\u0434\u0430 \u0643\u0648\u062f"],
+    ["modernwarfare", "mw"],
+    ["modernwarfare2", "mw2"],
+    ["modernwarfare3", "mw3"],
+    ["modernwarfare4", "mw4"],
+    ["callofduty4", "cod4"],
+    ["blackops2", "bo2"],
+    ["blackops6", "bo6"],
+    ["blackops7", "bo7"],
+    ["coldwar", "bocw"],
+    ["callofduty.*warzone", "wz \u0432\u0430\u0440\u0437\u043e\u043d \u0648\u0627\u0631\u0632\u0648\u0646"],
+    ["pubg", "\u043f\u0430\u0431\u0433 \u043f\u0443\u0431\u0433 \u0628\u0628\u062c\u064a"],
+    ["leagueoflegends", "lol tft \u043b\u043e\u043b \u0442\u0444\u0442 \u0644\u0648\u0644"],
+    ["dota", "\u0434\u043e\u0442\u0430 \u062f\u0648\u062a\u0627"],
+    ["fortnite", "\u0444\u043e\u0440\u0442\u043d\u0430\u0439\u0442 \u0444\u043e\u0440\u0442 \u0641\u0648\u0631\u062a\u0646\u0627\u064a\u062a"],
+    ["^valorant", "valo \u0432\u0430\u043b\u043e\u0440\u0430\u043d\u0442 \u0432\u0430\u043b\u043e \u0641\u0627\u0644\u0648\u0631\u0627\u0646\u062a"],
+    ["easportsfc", "fifa fc \u0444\u0438\u0444\u0430 \u0641\u064a\u0641\u0627"],
+    ["rainbowsix", "r6 siege \u04406 \u0440\u0430\u0434\u0443\u0433\u0430 \u0440\u0435\u0439\u043d\u0431\u043e\u0443"],
+    ["reddeadredemption", "rdr rdr2 \u0440\u0434\u0440 \u0440\u0434\u04402"],
+    ["^battlefield", "bf \u0431\u0444 \u0431\u0430\u0442\u043b\u0430 \u0431\u0430\u0442\u043b\u0444\u0438\u043b\u0434"],
+    ["^battlefield6", "bf6 \u0431\u04446"],
+    ["baldursgate3", "bg3 \u0431\u0430\u043b\u0434\u0443\u0440"],
+    ["deadbydaylight", "dbd \u0434\u0431\u0434"],
+    ["left4dead", "l4d l4d2"],
+    ["needforspeed", "nfs \u043d\u0444\u0441"],
+    ["garrysmod", "gmod \u0433\u043c\u043e\u0434"],
+    ["overwatch", "ow ow2 \u043e\u0432\u0435\u0440\u0432\u043e\u0442\u0447"],
+    ["worldofwarcraft", "wow \u0432\u043e\u0432"],
+    ["pathofexile", "poe poe2"],
+    ["minecraft", "\u043c\u0430\u0439\u043d\u043a\u0440\u0430\u0444\u0442 \u0645\u0627\u064a\u0646\u0643\u0631\u0627\u0641\u062a"],
+    ["^rust$", "\u0440\u0430\u0441\u0442 \u0631\u0627\u0633\u062a"],
+    ["^apex", "\u0430\u043f\u0435\u043a\u0441"],
+    ["cyberpunk", "\u043a\u0438\u0431\u0435\u0440\u043f\u0430\u043d\u043a"],
+    ["witcher", "\u0432\u0435\u0434\u044c\u043c\u0430\u043a"],
+    ["genshin", "\u0433\u0435\u043d\u0448\u0438\u043d"],
+    ["worldoftanks", "wot \u0442\u0430\u043d\u043a\u0438"],
+    ["escapefromtarkov", "\u0442\u0430\u0440\u043a\u043e\u0432"],
+    ["assassinscreed", "ac \u0430\u0441\u0441\u0430\u0441\u0438\u043d"],
+    ["mortalkombat", "mk \u043c\u043e\u0440\u0442\u0430\u043b"],
+    ["rocketleague", "rl \u0440\u043e\u043a\u0435\u0442"],
+    ["sims4", "\u0441\u0438\u043c\u0441"],
+    ["kingdomcome", "kcd kcd2"]
+];
+for (var nk = 0; nk < nickNames.length; nk++) nickNames[nk] = [new RegExp(nickNames[nk][0]), nickNames[nk][1].split(" ").map(plainText)];
+// Lower case, no spaces or symbols, one spelling for letters people mix up.
+function plainText(text) {
+    return String(text).toLowerCase().replace(/\u0451/g, "\u0435")
+        .replace(/[\u0623\u0625\u0622]/g, "\u0627").replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064a")
+        .replace(/[^a-z0-9\u0400-\u04ff\u0621-\u063a\u0641-\u064a]/g, "");
+}
+function nicksOf(name) {
+    var out = [];
+    for (var i = 0; i < nickNames.length; i++) if (nickNames[i][0].test(name)) out = out.concat(nickNames[i][1]);
+    return out;
+}
+// Every reading of what was typed: as is, and as if the English layout had been on.
+function searchPhrases(text) {
+    text = String(text).toLowerCase();
+    var out = [], raw = plainText(text), fixed = fixLayout(text).replace(/[^a-z0-9]/g, "");
+    if (raw !== "") out.push(raw);
+    if (fixed !== "" && fixed !== raw) out.push(fixed);
+    return out;
+}
+// True when the text is exactly a known short name, such as "gta" or "ow". Then only those games
+// are shown, not every title that happens to contain the same letters.
+function isNick(phrases) {
+    for (var i = 0; i < nickNames.length; i++)
+        for (var j = 0; j < phrases.length; j++) if (nickNames[i][1].indexOf(phrases[j]) !== -1) return true;
+    return false;
+}
+function hasNick(nicks, phrases, whole) {
+    for (var i = 0; i < nicks.length; i++)
+        for (var j = 0; j < phrases.length; j++)
+            if (whole ? nicks[i] === phrases[j] : phrases[j].length > 1 && nicks[i].indexOf(phrases[j]) === 0) return true;
+    return false;
+}
+function nameMatches(name, phrases, text) {
+    var arabic = /[\u0600-\u06ff\ufefb]/.test(text);
+    for (var i = 0; i < phrases.length; i++) {
+        if (name.indexOf(phrases[i]) !== -1) return true;
+        if (arabic && name.replace(/gh/g, "b").indexOf(phrases[i]) !== -1) return true;
+    }
+    return false;
+}
+function searchGameFilter() {
+    var input = document.getElementById('search-game');
+    // Ignore spaces, dashes and other symbols, so "rob run", "robrun" and "rob-run" all match.
+    // You can also search by the Rental id (for example 4262460).
+    var typed = input ? input.value : "";
+    var phrases = searchPhrases(typed);
+    var exactNick = isNick(phrases), words = [];
+    var parts = typed.split(/\s+/);
+    for (var w = 0; w < parts.length; w++) {
+        var wp = searchPhrases(parts[w]);
+        if (wp.length) words.push({ text: parts[w], phrases: wp });
+    }
+    function matches(name, gid) {
+        var nicks = nicksOf(name);
+        if (exactNick) return hasNick(nicks, phrases, true);
+        if (nameMatches(name, phrases, typed) || hasNick(nicks, phrases, false)) return true;
+        for (var p = 0; p < phrases.length; p++) if (gid.indexOf(phrases[p]) === 0) return true;
+        // Several words: each must fit, in any order ("cod mw3", "ring elden")
+        if (words.length < 2) return false;
+        for (var k = 0; k < words.length; k++)
+            if (!nameMatches(name, words[k].phrases, words[k].text) && !hasNick(nicks, words[k].phrases, false)) return false;
+        return true;
+    }
+
+    var searching = phrases.length > 0;
+    if (typed !== lastTyped) { lastTyped = typed; window.scrollTo(0, 0); }  // results start at the top
+    var items = document.querySelectorAll('#game_list_items .arr_games'), shown = 0;
+    for (var i = 0; i < items.length; i++) {
+        var show;
+        if (searching) {
+            var t = items[i].querySelector('.game_title');
+            var name = (t ? t.textContent : "").toLowerCase().replace(/[^a-z0-9\u0400-\u04ff]/g, "");
+            var gid = (items[i].getAttribute('data-id') || "").replace(/[^a-z0-9]/g, "");
+            show = matches(name, gid);
+        } else {
+            var missing = items[i].classList.contains('not_installed');
+            show = viewMode === "all" || (viewMode === "installed" ? !missing : missing);
+        }
+        if (show) { items[i].classList.remove('invisible'); shown++; }
+        else items[i].classList.add('invisible');
+    }
+    var listBox = document.getElementById('game_list_items');
+    if (searching || viewMode === "all") listBox.classList.remove('no-tags'); else listBox.classList.add('no-tags');
+    setText('game-list-title', searching ? "Search Results" : viewTitles[viewMode]);
+    setText('list-count', shown);
+    setText('empty-list', searching ? "No games match \"" + typed + "\". Check the spelling or ask the admin." :
+        viewMode === "installed" ? "No installed games found yet." : "No games here.");
+    showParts(['empty-list'], shown === 0);
+    showParts(['new-games-section'], !searching && viewMode === "all" && document.querySelectorAll('#new_game_list_items .game_item').length > 0);
+    var tabs = { all: 'btn-all', installed: 'btn-installed', notinstalled: 'btn-notinstalled' };
+    for (var m in tabs) {
+        var tab = document.getElementById(tabs[m]);
+        if (!tab) continue;
+        if (!searching && m === viewMode) tab.classList.add('active'); else tab.classList.remove('active');
+    }
+    loadCovers();
+    if (window.tgDrawScrollbar) window.tgDrawScrollbar();
+}
+
+var coverTimer = null;
+function coversSoon() { if (!coverTimer) coverTimer = setTimeout(function () { coverTimer = null; loadCovers(); }, 120); }
+window.addEventListener("scroll", coversSoon);
+window.addEventListener("resize", coversSoon);
 
 function waitForGameList() {
     if (typeof gameList !== "undefined" && gameList.length > 0) {
         viewGameList();
-        $('#search-game').on('input', searchGameFilter);
+        searchGameFilter();
+        animateCards();
     } else {
         setTimeout(waitForGameList, 100);
     }
 }
+document.addEventListener("DOMContentLoaded", function () {
+    if (typeof newGameList !== "undefined") viewNewGameList();
+});
 document.addEventListener("DOMContentLoaded", waitForGameList);
+
+// Re-read the installed games list every 60 seconds, so a game installed while
+// Rental is open appears without restarting Rental.
+var refreshPlain = false; // some Internet Explorer versions can't load file links with "?t=..."
+function refreshInstalledGames() {
+    var before = (typeof installedGames !== "undefined") ? String(installedGames) : "";
+    var tag = document.createElement("script");
+    tag.src = "<!--ROOT-DIR-->/js/installed_games.js" + (refreshPlain ? "" : "?t=" + new Date().getTime());
+    tag.onload = function () {
+        tag.parentNode.removeChild(tag);
+        var after = (typeof installedGames !== "undefined") ? String(installedGames) : "";
+        if (after !== before && typeof gameList !== "undefined") {
+            viewGameList();
+            if (typeof newGameList !== "undefined") viewNewGameList();
+            searchGameFilter();
+        }
+    };
+    tag.onerror = function () {
+        tag.parentNode.removeChild(tag);
+        if (!refreshPlain) { refreshPlain = true; refreshInstalledGames(); }
+    };
+    document.getElementsByTagName("head")[0].appendChild(tag);
+}
+setInterval(refreshInstalledGames, 60000);
+</script>
+<script>
+// Page scrollbar: thin, rounded, in the page's green. Mouse wheel and keys scroll as usual.
+(function () {
+    var bar = document.createElement("div"), thumb = document.createElement("div");
+    bar.id = "tg-scroll"; thumb.id = "tg-scroll-thumb";
+    thumb.appendChild(document.createElement("div"));
+    bar.appendChild(thumb);
+    document.body.appendChild(bar);
+    var gap = 5, dragging = false, grab = 0, last = "";
+
+    function sizes() {
+        var view = document.documentElement.clientHeight;
+        var full = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+        var room = view - gap * 2, size = Math.max(60, Math.round(room * view / full));
+        return { view: view, max: full - view, room: room - size, size: size };
+    }
+    function draw() {
+        var z = sizes(), show = z.max > 1 && z.room > 0;
+        var top = show ? gap + Math.round(z.room * Math.min(1, Math.max(0, window.pageYOffset / z.max))) : 0;
+        var now = show + "|" + top + "|" + z.size;
+        if (now === last) return;
+        last = now;
+        bar.style.display = show ? "block" : "none";
+        thumb.style.height = z.size + "px";
+        thumb.style.top = top + "px";
+    }
+    function moveTo(y) {
+        var z = sizes();
+        if (z.room > 0) window.scrollTo(0, Math.round((y - gap) / z.room * z.max));
+        draw();
+    }
+    function stop() { if (dragging) { dragging = false; bar.className = ""; if (bar.releaseCapture) bar.releaseCapture(); } }
+
+    bar.onmousedown = function (e) {
+        if (e.button !== 0) return;
+        e.preventDefault();                                   // keep focus in the search box
+        var r = thumb.getBoundingClientRect();
+        var onThumb = e.clientY >= r.top && e.clientY <= r.bottom;
+        grab = onThumb ? e.clientY - r.top : r.height / 2;    // a click beside the thumb jumps there
+        dragging = true;
+        bar.className = "drag";
+        if (bar.setCapture) bar.setCapture();
+        if (!onThumb) moveTo(e.clientY - grab);
+    };
+    document.addEventListener("mousemove", function (e) {
+        if (!dragging) return;
+        if (e.buttons === 0) { stop(); return; }
+        moveTo(e.clientY - grab);
+    });
+    document.addEventListener("mouseup", stop);
+    window.addEventListener("scroll", draw);
+    window.addEventListener("resize", draw);
+    window.tgDrawScrollbar = draw;
+    setInterval(draw, 2000);                                   // the page grows when games load or search changes
+    draw();
+})();
+</script>
+<button type="button" id="to-top" class="invisible" title="Back to top" aria-label="Back to top">
+    <svg viewBox="0 0 24 24"><path d="M12 5l8 8-2.1 2.1L13.5 10.700V20h-3v-9.300L6.100 15.100 4 13z"/></svg>
+</button>
+<script>
+// Back to top: appears after some scrolling
+(function () {
+    var btn = document.getElementById("to-top"), timer = null;
+    function check() {
+        if (window.pageYOffset > 500) btn.classList.remove("invisible"); else btn.classList.add("invisible");
+    }
+    btn.onclick = function () {
+        if (timer) return;
+        var from = window.pageYOffset, began = new Date().getTime();
+        timer = setInterval(function () {
+            var t = Math.min(1, (new Date().getTime() - began) / 250);
+            window.scrollTo(0, Math.round(from * (1 - t) * (1 - t)));
+            if (t === 1) { clearInterval(timer); timer = null; }
+        }, 15);
+    };
+    window.addEventListener("scroll", check);
+    check();
+})();
 </script>
 </body>
 </html>
